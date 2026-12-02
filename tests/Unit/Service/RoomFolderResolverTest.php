@@ -6,6 +6,8 @@ namespace OCA\Watcha\Tests\Unit\Service;
 
 use OCA\Watcha\Service\GroupShareLocator;
 use OCA\Watcha\Service\RoomFolderResolver;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\IAppConfig;
@@ -34,6 +36,7 @@ class RoomFolderResolverTest extends TestCase {
     private IUserManager&MockObject $userManager;
     private GroupShareLocator&MockObject $locator;
     private IAppConfig&MockObject $appConfig;
+    private IRootFolder&MockObject $rootFolder;
     private RoomFolderResolver $resolver;
 
     protected function setUp(): void {
@@ -45,6 +48,12 @@ class RoomFolderResolverTest extends TestCase {
         $this->locator = $this->createMock(GroupShareLocator::class);
         $this->appConfig = $this->createMock(IAppConfig::class);
 
+        // By default the share target leads to the shared folder, as it does for
+        // any recipient: their mount *is* the folder.
+        $userFolder = $this->createMock(Folder::class);
+        $userFolder->method("get")->willReturn($this->node(59, "/alice/files/mount"));
+        $this->rootFolder = $this->rootFolderWith($userFolder);
+
         $this->userManager->method("get")->willReturn($this->createMock(IUser::class));
         $this->groupManager->method("get")->willReturn($this->groupContaining(true));
 
@@ -55,7 +64,53 @@ class RoomFolderResolverTest extends TestCase {
             $this->locator,
             $this->appConfig,
             $this->createMock(LoggerInterface::class),
+            $this->rootFolder,
         );
+    }
+
+    private function node(int $id, string $path): Node&MockObject {
+        $node = $this->createMock(Node::class);
+        $node->method("getId")->willReturn($id);
+        $node->method("getPath")->willReturn($path);
+        return $node;
+    }
+
+    private function rootFolderWith(Folder $userFolder): IRootFolder&MockObject {
+        $rootFolder = $this->createMock(IRootFolder::class);
+        $rootFolder->method("getUserFolder")->willReturn($userFolder);
+        return $rootFolder;
+    }
+
+    private function resolverWith(IRootFolder $rootFolder): RoomFolderResolver {
+        return new RoomFolderResolver(
+            $this->shareManager,
+            $this->groupManager,
+            $this->userManager,
+            $this->locator,
+            $this->appConfig,
+            $this->createMock(LoggerInterface::class),
+            $rootFolder,
+        );
+    }
+
+    /**
+     * The files of the person who shared the folder: nothing at the recipients'
+     * mount point, the folder itself deep in a team folder.
+     */
+    private function ownerFolder(?Node $atTarget, ?Node $byId): Folder&MockObject {
+        $userFolder = $this->createMock(Folder::class);
+        if ($atTarget === null) {
+            $userFolder->method("get")->willThrowException(new NotFoundException());
+        } else {
+            $userFolder->method("get")->willReturn($atTarget);
+        }
+        $userFolder->method("getFirstNodeById")->with(59)->willReturn($byId);
+        $userFolder->method("getRelativePath")->willReturnCallback(
+            fn (string $path): ?string => str_starts_with($path, "/owner/files/")
+                ? substr($path, strlen("/owner/files"))
+                : null
+        );
+        return $userFolder;
     }
 
     private function groupContaining(bool $isMember): IGroup&MockObject {
@@ -159,6 +214,7 @@ class RoomFolderResolverTest extends TestCase {
             $this->locator,
             $this->appConfig,
             $this->createMock(LoggerInterface::class),
+            $this->rootFolder,
         );
 
         // Any other diagnosis would be misleading: a non-member cannot see the
@@ -200,6 +256,7 @@ class RoomFolderResolverTest extends TestCase {
             $this->locator,
             $this->appConfig,
             $this->createMock(LoggerInterface::class),
+            $this->rootFolder,
         );
 
         $this->assertSame("no-share", $resolver->resolveForUser(self::GROUP_ID, "alice")["status"]);
@@ -228,5 +285,64 @@ class RoomFolderResolverTest extends TestCase {
         $this->shareManager->method("getShareById")->willThrowException(new ShareNotFound());
 
         $this->assertSame("no-share", $this->resolver->resolveForUser(self::GROUP_ID, "alice")["status"]);
+    }
+
+    /**
+     * The person who shared the folder has no mount at the recipients' target:
+     * they see the folder where it lives. Reporting the target sent them to a
+     * path that 404s, "Dossier introuvable" (ComUE, 2026-12-02, folder in a
+     * team folder).
+     */
+    public function testReportsWhereTheFolderLivesForThePersonWhoSharedIt(): void {
+        $this->locator->method("findGroupShareIds")->willReturn(["59"]);
+        $this->shareManager->method("getShareById")
+            ->willReturn($this->share(IShare::STATUS_ACCEPTED, "/PFAS documents"));
+        $resolver = $this->resolverWith($this->rootFolderWith($this->ownerFolder(
+            atTarget: null,
+            byId: $this->node(59, "/owner/files/Instituts/Défis/PFAS/PFAS documents"),
+        )));
+
+        $this->assertSame(
+            ["status" => "ok", "fileId" => 59, "path" => "/Instituts/Défis/PFAS/PFAS documents", "shareId" => "59"],
+            $resolver->resolveForUser(self::GROUP_ID, "owner")
+        );
+    }
+
+    /**
+     * Something else answers at the target, e.g. a personal folder of the same
+     * name: it must not be taken for the shared one.
+     */
+    public function testDoesNotTakeAHomonymAtTheTargetForTheSharedFolder(): void {
+        $this->locator->method("findGroupShareIds")->willReturn(["59"]);
+        $this->shareManager->method("getShareById")
+            ->willReturn($this->share(IShare::STATUS_ACCEPTED, "/Projet"));
+        $resolver = $this->resolverWith($this->rootFolderWith($this->ownerFolder(
+            atTarget: $this->node(12, "/owner/files/Projet"),
+            byId: $this->node(59, "/owner/files/Equipe/Projet"),
+        )));
+
+        $this->assertSame("/Equipe/Projet", $resolver->resolveForUser(self::GROUP_ID, "owner")["path"]);
+    }
+
+    public function testFallsBackToTheTargetWhenTheFolderCannotBeLocated(): void {
+        $this->locator->method("findGroupShareIds")->willReturn(["59"]);
+        $this->shareManager->method("getShareById")
+            ->willReturn($this->share(IShare::STATUS_ACCEPTED, "/PFAS documents"));
+        $resolver = $this->resolverWith($this->rootFolderWith($this->ownerFolder(atTarget: null, byId: null)));
+
+        $this->assertSame("/PFAS documents", $resolver->resolveForUser(self::GROUP_ID, "owner")["path"]);
+    }
+
+    public function testFallsBackToTheTargetWhenTheUserFilesCannotBeOpened(): void {
+        $this->locator->method("findGroupShareIds")->willReturn(["59"]);
+        $this->shareManager->method("getShareById")
+            ->willReturn($this->share(IShare::STATUS_ACCEPTED, "/PFAS documents"));
+        $rootFolder = $this->createMock(IRootFolder::class);
+        $rootFolder->method("getUserFolder")->willThrowException(new \RuntimeException("storage unavailable"));
+
+        $result = $this->resolverWith($rootFolder)->resolveForUser(self::GROUP_ID, "owner");
+
+        $this->assertSame("ok", $result["status"]);
+        $this->assertSame("/PFAS documents", $result["path"]);
     }
 }

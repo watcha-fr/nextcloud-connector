@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace OCA\Watcha\Service;
 
 use OCA\Watcha\RoomGroup;
+use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\IAppConfig;
 use OCP\IGroupManager;
@@ -77,6 +78,7 @@ class RoomFolderResolver {
         private GroupShareLocator $groupShareLocator,
         private IAppConfig $appConfig,
         private LoggerInterface $logger,
+        private IRootFolder $rootFolder,
     ) {
     }
 
@@ -182,7 +184,47 @@ class RoomFolderResolver {
             return $this->result("deleted", null, null, $shareId);
         }
 
-        return $this->result("ok", $share->getNodeId(), $share->getTarget(), $shareId);
+        return $this->result("ok", $share->getNodeId(), $this->pathForUser($share, $uid), $shareId);
+    }
+
+    /**
+     * The path at which the shared folder is reachable in this user's own files.
+     *
+     * `getTarget()` is the recipients' mount point. The person who shared the
+     * folder has no such mount: they see it where it lives, in a subfolder of
+     * their files or in a team folder, so the target 404s for them. The target
+     * is kept whenever it does lead to the shared folder, which leaves recipients
+     * (renamed mounts included) exactly as before; otherwise the folder is looked
+     * up by id in the user's own tree.
+     */
+    private function pathForUser(IShare $share, string $uid): string {
+        $target = $share->getTarget();
+        $fileId = $share->getNodeId();
+        try {
+            $userFolder = $this->rootFolder->getUserFolder($uid);
+            try {
+                if ($userFolder->get(ltrim($target, "/"))->getId() === $fileId) {
+                    return $target;
+                }
+            } catch (NotFoundException $e) {
+                // Not mounted at the target for this user: look it up by id.
+            }
+
+            $node = $userFolder->getFirstNodeById($fileId);
+            if ($node !== null) {
+                $path = $userFolder->getRelativePath($node->getPath());
+                if ($path !== null && $path !== "/") {
+                    return $path;
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning(
+                "Could not locate folder $fileId in the files of user $uid: " . $e->getMessage(),
+                ["app" => "watcha", "exception" => $e]
+            );
+        }
+
+        return $target;
     }
 
     /**

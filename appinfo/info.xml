@@ -20,6 +20,6 @@
     <screenshot small-thumbnail="https://raw.githubusercontent.com/watcha-fr/nextcloud-connector/master/screenshots/watcha2-thumbnail.png">https://raw.githubusercontent.com/watcha.fr/nextcloud-connector/master/screenshots/watcha2.png</screenshot>
 
     <dependencies>
-        <nextcloud min-version="34.0" max-version="34.0.4"/>
+        <nextcloud min-version="34.0" max-version="34"/>
     </dependencies>
 </info>

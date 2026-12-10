@@ -53,6 +53,19 @@ function refineWidget() {
             display: none !important;
         }
 
+        /* Nextcloud 35 moves unified search to .header-center: keep it on the right of the header, as in 34, and hide the rest */
+        .header-center {
+            position: absolute !important;
+            top: 0;
+            right: 0;
+            height: 50px;
+            margin-inline-end: calc(3 * var(--default-grid-baseline));
+        }
+
+        .header-center ~ .header-end > * {
+            display: none !important;
+        }
+
         .filelist-header {
             display: none !important;
         }

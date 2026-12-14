@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace OCA\Watcha\BackgroundJob;
 
+use OCA\Watcha\Service\DisplayName;
 use OCA\Watcha\Service\SynapseRegistrar;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -96,7 +97,7 @@ class RegisterUserJob extends QueuedJob {
             $this->registrar->registerUser(
                 $uid,
                 $email,
-                $user->getDisplayName(),
+                DisplayName::of($user),
                 $this->groupManager->isInGroup($uid, SynapseRegistrar::PARTNER_GROUP),
                 $this->groupManager->isAdmin($uid)
             );

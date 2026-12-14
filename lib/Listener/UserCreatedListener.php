@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace OCA\Watcha\Listener;
 
 use OCA\Watcha\BackgroundJob\RegisterUserJob;
+use OCA\Watcha\Service\DisplayName;
 use OCA\Watcha\Service\SynapseRegistrar;
 use OCP\BackgroundJob\IJobList;
 use OCP\EventDispatcher\Event;
@@ -107,7 +108,7 @@ class UserCreatedListener implements IEventListener {
             $this->registrar->registerUser(
                 $user->getUID(),
                 $email,
-                $user->getDisplayName(),
+                DisplayName::of($user),
                 $this->isPartner($user),
                 $this->isAdmin($user)
             );

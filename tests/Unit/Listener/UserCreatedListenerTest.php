@@ -13,6 +13,7 @@ use OCP\IGroupManager;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use OCP\User\Backend\IGetDisplayNameBackend;
 use OCP\User\Events\UserChangedEvent;
 use OCP\User\Events\UserCreatedEvent;
 use PHPUnit\Framework\TestCase;
@@ -172,6 +173,62 @@ class UserCreatedListenerTest extends TestCase {
         $this->listener->handle(
             new UserChangedEvent($this->user(), "eMailAddress", "jdupont@example.org", "")
         );
+    }
+
+    /**
+     * Première connexion par user_oidc : l'objet compte a gardé l'identifiant
+     * comme nom, le backend a déjà le vrai. C'est le vrai qui doit partir,
+     * sans quoi la personne s'affiche par son UUID dans la messagerie.
+     */
+    public function testTheBackendNameIsSentWhenTheAccountNameIsStale(): void {
+        $this->registrar->method("isConfigured")->willReturn(true);
+        $this->actingAs(null);
+        $this->inPartnerGroup(true);
+
+        $uid = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        $this->registrar->expects($this->once())
+            ->method("registerUser")
+            ->with($uid, "jmartin@example.org", "Jeanne Martin", true, false);
+
+        $this->listener->handle(new UserChangedEvent(
+            $this->oidcUser($uid, "Jeanne Martin"),
+            "eMailAddress",
+            "jmartin@example.org",
+            ""
+        ));
+    }
+
+    /** Aucun nom connu : rien n'est envoyé, Synapse affichera l'adresse. */
+    public function testNoNameIsSentWhenOnlyTheIdentifierIsKnown(): void {
+        $this->registrar->method("isConfigured")->willReturn(true);
+        $this->actingAs(null);
+        $this->inPartnerGroup(true);
+
+        $uid = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        $this->registrar->expects($this->once())
+            ->method("registerUser")
+            ->with($uid, "jmartin@example.org", null, true, false);
+
+        $this->listener->handle(new UserChangedEvent(
+            $this->oidcUser($uid, $uid),
+            "eMailAddress",
+            "jmartin@example.org",
+            ""
+        ));
+    }
+
+    /** Un compte user_oidc : nom périmé dans l'objet, `$backendName` en base. */
+    private function oidcUser(string $uid, string $backendName): IUser {
+        $backend = $this->createMock(IGetDisplayNameBackend::class);
+        $backend->method("getDisplayName")->willReturn($backendName);
+
+        $user = $this->createMock(IUser::class);
+        $user->method("getUID")->willReturn($uid);
+        $user->method("getSystemEMailAddress")->willReturn("jmartin@example.org");
+        $user->method("getEMailAddress")->willReturn("jmartin@example.org");
+        $user->method("getDisplayName")->willReturn($uid);
+        $user->method("getBackend")->willReturn($backend);
+        return $user;
     }
 
     /** Un compte déjà déclaré ne repart pas si son adresse change plus tard. */

@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace OCA\Watcha\Controller;
 
+use OCA\Watcha\Service\GroupShareLocator;
 use OCA\Watcha\Service\RoomFolderResolver;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -47,8 +48,21 @@ class RoomController extends Controller {
         IRequest $request,
         private IUserManager $userManager,
         private RoomFolderResolver $roomFolderResolver,
+        private GroupShareLocator $groupShareLocator,
     ) {
         parent::__construct($AppName, $request);
+    }
+
+    /**
+     * Count the group shares made to room groups (room folders, and files
+     * shared with a room) apart from those made to ordinary Nextcloud groups.
+     *
+     *     {"roomShares": 33, "roomGroups": 30, "otherShares": 1}
+     */
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
+    public function countShares(): JSONResponse {
+        return new JSONResponse($this->groupShareLocator->countGroupShares());
     }
 
     /**

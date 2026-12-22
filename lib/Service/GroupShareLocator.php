@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace OCA\Watcha\Service;
 
+use OCA\Watcha\RoomGroup;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\Share\IShare;
@@ -43,6 +44,31 @@ class GroupShareLocator {
     public function __construct(
         private IDBConnection $connection,
     ) {
+    }
+
+    /**
+     * Group shares split between room groups and ordinary groups, for the
+     * dashboard: Nextcloud's own statistics only give the total.
+     *
+     * @return array{roomShares: int, roomGroups: int, otherShares: int}
+     */
+    public function countGroupShares(): array {
+        $query = $this->connection->getQueryBuilder();
+        $query->select("share_with")
+            ->from("share")
+            ->where($query->expr()->eq(
+                "share_type",
+                $query->createNamedParameter(IShare::TYPE_GROUP, IQueryBuilder::PARAM_INT)
+            ));
+
+        $result = $query->executeQuery();
+        $recipients = [];
+        while ($row = $result->fetch()) {
+            $recipients[] = (string)$row["share_with"];
+        }
+        $result->closeCursor();
+
+        return RoomGroup::countShares($recipients);
     }
 
     /**

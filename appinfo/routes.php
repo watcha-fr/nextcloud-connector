@@ -96,6 +96,11 @@ return [
         // Resolves the room folder by stable identifier (file id) rather than by
         // name, which is not stable across recipients.
         [
+            'name' => 'room#countShares',
+            'url'  => '/rooms/shares',
+            'verb' => 'GET',
+        ],
+        [
             'name' => 'room#getFolder',
             'url'  => '/rooms/{roomId}/folder',
             'verb' => 'GET',

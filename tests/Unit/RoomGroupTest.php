@@ -73,4 +73,22 @@ class RoomGroupTest extends TestCase {
         // Prefix in the middle rather than at the start.
         $this->assertFalse(RoomGroup::isRoomGroupId("x-c4d96a06b7_!abc:example.org"));
     }
+
+    public function testCountSharesSplitsRoomGroupsFromOrdinaryGroups(): void {
+        $this->assertSame(
+            ["roomShares" => 3, "roomGroups" => 2, "otherShares" => 2],
+            RoomGroup::countShares([
+                "c4d96a06b7_!a:example.org",
+                "admin",
+                "c4d96a06b7_!b:example.org",
+                // a second file shared with the same room
+                "c4d96a06b7_!a:example.org",
+                "partner",
+            ])
+        );
+        $this->assertSame(
+            ["roomShares" => 0, "roomGroups" => 0, "otherShares" => 0],
+            RoomGroup::countShares([])
+        );
+    }
 }

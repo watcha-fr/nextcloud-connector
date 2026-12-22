@@ -79,6 +79,32 @@ final class RoomGroup {
     }
 
     /**
+     * Split the recipients of group shares between Watcha room groups and
+     * ordinary Nextcloud groups.
+     *
+     * @param iterable<string> $shareWith the recipient group of each group share
+     * @return array{roomShares: int, roomGroups: int, otherShares: int}
+     */
+    public static function countShares(iterable $shareWith): array {
+        $roomShares = 0;
+        $otherShares = 0;
+        $roomGroups = [];
+        foreach ($shareWith as $groupId) {
+            if (self::isRoomGroupId($groupId)) {
+                $roomShares++;
+                $roomGroups[$groupId] = true;
+            } else {
+                $otherShares++;
+            }
+        }
+        return [
+            "roomShares" => $roomShares,
+            "roomGroups" => count($roomGroups),
+            "otherShares" => $otherShares,
+        ];
+    }
+
+    /**
      * Whether a group id is a legacy per-calendar sha256 group that should be
      * migrated onto the room group and then removed.
      */
